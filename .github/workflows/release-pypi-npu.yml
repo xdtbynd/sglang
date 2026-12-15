@@ -23,25 +23,19 @@ jobs:
 
       - name: Build and verify NPU wheel
         id: build_wheel
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
         run: |
           pip install --upgrade \
             build wheel "setuptools>=77.0.0" "setuptools-scm>=8.0" \
             twine "packaging>=24.2"
 
-          if [ -n "${INPUT_VERSION}" ]; then
-            TARGET_VERSION="${INPUT_VERSION#v}"
-          else
-            RAW_TAG="${GITHUB_REF_NAME}"
-            if [ "${{ github.ref_type }}" != "tag" ]; then
-              RAW_TAG="$(python3 scripts/release/get_version_tag.py --tag-only || echo v0.5.14)"
-            fi
-            BASE_VER="$(printf '%s' "${RAW_TAG}" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+((a|b|rc|post)[0-9]+)?).*/\1/')"
-            TARGET_VERSION="${BASE_VER}"
-            if [ "${{ github.ref_type }}" != "tag" ]; then
-              TARGET_VERSION="${BASE_VER}.dev${GITHUB_RUN_NUMBER}"
-            fi
+          RAW_TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            RAW_TAG="$(python3 scripts/release/get_version_tag.py --tag-only || echo v0.5.14)"
+          fi
+          BASE_VER="$(printf '%s' "${RAW_TAG}" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+((a|b|rc|post)[0-9]+)?).*/\1/')"
+          TARGET_VERSION="${BASE_VER}"
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            TARGET_VERSION="${BASE_VER}.dev${GITHUB_RUN_NUMBER}"
           fi
           echo "Using clean PEP 440 wheel version: ${TARGET_VERSION}"
           python3 scripts/release/build_sglang_npu_wheel.py \
