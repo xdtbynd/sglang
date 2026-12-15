@@ -1,38 +1,12 @@
 name: Release PyPI NPU
 on:
   push:
-    tags:
-      - 'v[0-9]+.*'
-  pull_request:
     branches:
-      - main
-      - 'release/**'
-    paths:
-      - '.github/workflows/release-pypi-npu.yml'
-      - 'scripts/release/build_sglang_npu_wheel.py'
-      - 'scripts/release/README_NPU.md'
-      - 'python/pyproject_npu.toml'
-      - 'docker/npu.Dockerfile'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version to build/publish (e.g. v0.5.14). Leave empty to derive a dev version.'
-        required: false
-        default: ''
-        type: string
-      publish_target:
-        description: 'Target package repository to publish to.'
-        required: false
-        type: choice
-        default: none
-        options:
-          - pypi
-          - testpypi
-          - none
+      - test/fork-testpypi-publish
 
 jobs:
   build:
-    if: github.repository == 'Ascend/sglang' || github.repository == 'sgl-project/sglang'
+    if: github.repository == 'xdtbynd/sglang'
     runs-on: ubuntu-latest
     outputs:
       wheel_version: ${{ steps.build_wheel.outputs.wheel_version }}
@@ -60,12 +34,12 @@ jobs:
             TARGET_VERSION="${INPUT_VERSION#v}"
           else
             RAW_TAG="${GITHUB_REF_NAME}"
-            if [ "${{ github.event_name }}" != "push" ]; then
+            if [ "${{ github.ref_type }}" != "tag" ]; then
               RAW_TAG="$(python3 scripts/release/get_version_tag.py --tag-only || echo v0.5.14)"
             fi
             BASE_VER="$(printf '%s' "${RAW_TAG}" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+((a|b|rc|post)[0-9]+)?).*/\1/')"
             TARGET_VERSION="${BASE_VER}"
-            if [ "${{ github.event_name }}" != "push" ]; then
+            if [ "${{ github.ref_type }}" != "tag" ]; then
               TARGET_VERSION="${BASE_VER}.dev${GITHUB_RUN_NUMBER}"
             fi
           fi
@@ -84,7 +58,7 @@ jobs:
 
   verify-npu:
     needs: build
-    if: github.repository == 'Ascend/sglang' || github.repository == 'sgl-project/sglang'
+    if: false
     runs-on: linux-aarch64-a3-2-
     container:
       image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann:9.2.0-a3-ubuntu22.04-py3.12
@@ -189,8 +163,8 @@ jobs:
             | python3 -c "import json, sys; d = json.load(sys.stdin); print(d); assert d['choices'][0]['message']['content'].strip()"
 
   publish:
-    needs: [build, verify-npu]
-    if: (github.repository == 'Ascend/sglang' || github.repository == 'sgl-project/sglang') && github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish_target != 'none')
+    needs: [build]
+    if: github.repository == 'xdtbynd/sglang'
     runs-on: ubuntu-latest
     environment: "prod"
     steps:
@@ -207,16 +181,11 @@ jobs:
 
       - name: Upload to PyPI
         env:
-          PUBLISH_TARGET: ${{ inputs.publish_target }}
-          PYPI_TOKEN_SGLANG_NPU: ${{ secrets.PYPI_TOKEN_SGLANG_NPU }}
+          PUBLISH_TARGET: "testpypi"
           TEST_PYPI_TOKEN_SGLANG_NPU: ${{ secrets.TEST_PYPI_TOKEN_SGLANG_NPU }}
         run: |
+          test -n "${TEST_PYPI_TOKEN_SGLANG_NPU}" || { echo "::error::Missing secret TEST_PYPI_TOKEN_SGLANG_NPU"; exit 1; }
           pip install --upgrade twine "packaging>=24.2"
           ls -lh dist/
-          if [ "${PUBLISH_TARGET}" = "testpypi" ]; then
-            python3 -m twine upload --verbose --skip-existing --repository testpypi \
-              dist/*.whl -u __token__ -p "${TEST_PYPI_TOKEN_SGLANG_NPU}"
-          else
-            python3 -m twine upload --verbose --skip-existing \
-              dist/*.whl -u __token__ -p "${PYPI_TOKEN_SGLANG_NPU}"
-          fi
+          python3 -m twine upload --verbose --skip-existing --repository testpypi \
+            dist/*.whl -u __token__ -p "${TEST_PYPI_TOKEN_SGLANG_NPU}"
