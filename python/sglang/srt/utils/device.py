@@ -949,7 +949,12 @@ def get_device_sm(device_id: Optional[int] = None):
             sm = _get_device_sm_via_nvml(0 if device_id is None else device_id)
             if sm is not None:
                 return sm
-        major, minor = torch.cuda.get_device_capability(device_id)
+        capability = torch.cuda.get_device_capability(device_id)
+        # torch_npu's compatibility shim returns None without a configured
+        # TORCH_NPU_DEVICE_CAPABILITY; report no SM instead of failing import.
+        if capability is None:
+            return 0
+        major, minor = capability
         return major * 10 + minor
     return 0
 
